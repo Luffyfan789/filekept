@@ -165,6 +165,28 @@ test('Ctrl+S saves, unless the page handles the shortcut itself', { skip }, asyn
   assert.equal(readSource(text).block.data.a, '1');
 });
 
+test('a page opened from disk finds its remembered file again after a reload', { skip }, async () => {
+  // Linking stores the chosen file's handle in IndexedDB so later visits do not need the dialog.
+  // The dialog cannot be automated, so a real handle for the file on disk is obtained by a
+  // simulated drop and stored where the runtime keeps it. After a reload the runtime must find
+  // it and, since the browser wants the permission confirmed, offer "Resume saving".
+  const path = writePage(temp.dir, 'remember.html');
+  const page = await browser.open(fileUrl(path));
+  await page.evaluate(`(() => { window.dropped = null; addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', async (e) => { e.preventDefault(); window.dropped = await e.dataTransfer.items[0].getAsFileSystemHandle(); }); })()`);
+  for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: 40, y: 40, data: { items: [], files: [path], dragOperationsMask: 1 } });
+  await page.waitFor('window.dropped !== null');
+  assert.deepEqual(await page.evaluate(`[window.dropped instanceof FileSystemFileHandle, window.dropped.name]`), [true, 'remember.html']);
+  const database = `new Promise((resolve, reject) => { const open = indexedDB.open('filekept', 1); open.onupgradeneeded = () => open.result.createObjectStore('handles'); open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); })`;
+  await page.evaluate(`${database}.then((db) => new Promise((resolve, reject) => { const tx = db.transaction('handles', 'readwrite'); tx.objectStore('handles').put(window.dropped, location.pathname); tx.oncomplete = () => resolve(true); tx.onerror = () => reject(tx.error); }))`);
+  await page.evaluate(`localStorage.setItem('pending', 'yes'); true`);
+  await page.reload();
+  await page.waitFor(`filekept.state === 'needs-permission'`);
+  assert.equal(await page.evaluate(label), 'Resume saving');
+  assert.deepEqual(await page.evaluate(`[localStorage.getItem('pending'), filekept.dirty]`), ['yes', true]);
+  assert.deepEqual({ ...readSource(readFileSync(path, 'utf8')).block.data }, {}, 'nothing is written before the permission is confirmed');
+  assert.deepEqual(page.errors, []);
+});
+
 test('a page without the data block is left completely alone', { skip }, async () => {
   const path = join(temp.dir, 'no-block.html');
   const withRuntime = readFileSync(writePage(temp.dir, 'tmp.html'), 'utf8').replace(/<script type="application\/json" id="filekept">[\s\S]*?<\/script>\n/, '');

@@ -163,7 +163,7 @@ function main(argv: string[]): number {
       const total = details.keys.reduce((sum, entry) => sum + entry.bytes, 0);
       console.log(`${file}`);
       console.log(`  runtime    ${details.runtime ?? 'missing (run "filekept add")'}`);
-      console.log(`  revision   ${details.rev}${details.id === null ? ' (never saved)' : ''}`);
+      console.log(`  revision   ${details.rev}${details.id === null ? ' (not saved from a browser yet)' : ''}`);
       console.log(`  data       ${plural(details.keys.length, 'key')}, ${size(total)}`);
       for (const entry of details.keys) console.log(`    ${entry.key}  ${size(entry.bytes)}`);
       if (details.conflicts.length > 0) console.log(`  conflicts  ${details.conflicts.map((conflict) => conflict.key).join(', ')} (open the file to review)`);

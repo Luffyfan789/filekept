@@ -175,13 +175,14 @@ export class Page {
   }
 
   /** Evaluate an expression in the page, with a user gesture, awaiting promises. */
-  async evaluate<T = unknown>(expression: string): Promise<T> {
-    const result = await this.send<{ result: { value?: T }; exceptionDetails?: { text: string; exception?: { description?: string } } }>('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-      userGesture: true,
+  async evaluate<T = unknown>(expression: string, timeout = 20_000): Promise<T> {
+    type Result = { result: { value?: T }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A promise that never settles in the page (a native prompt, for instance) must fail the test, not hang it.
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timed out after ${timeout} ms evaluating: ${expression.slice(0, 120)}`)), timeout);
     });
+    const result = await Promise.race([this.send<Result>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }), late]).finally(() => clearTimeout(timer));
     if (result.exceptionDetails) {
       throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     }
