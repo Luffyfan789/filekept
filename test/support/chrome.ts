@@ -59,13 +59,13 @@ export class Browser {
     });
   }
 
-  static async launch(): Promise<Browser> {
+  static async launch(flags: readonly string[] = []): Promise<Browser> {
     const executable = findChrome();
     if (executable === null) throw new Error('Chrome was not found. Set CHROME_PATH to run the browser tests.');
     const profile = mkdtempSync(join(tmpdir(), 'filekept-chrome-'));
     const child = spawn(
       executable,
-      ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--disable-extensions', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'],
+      ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--disable-extensions', ...(process.env.CI ? ['--no-sandbox'] : []), ...flags, 'about:blank'],
       { stdio: ['ignore', 'ignore', 'pipe'] },
     );
     const endpoint = await new Promise<string>((resolve, reject) => {

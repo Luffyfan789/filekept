@@ -3,9 +3,9 @@
  *
  * The page keeps two things: the data last read from the file, and a set of
  * pending operations made since. Each operation remembers a hash of the value
- * it replaced. That is enough for a three-way merge without storing a copy of
- * the base: comparing the file's current value with that hash tells whether
- * the other side changed the key too.
+ * it was based on. That is enough for a three-way merge without storing a
+ * copy of the base: comparing the file's current value with that hash tells
+ * whether the other side changed the key too.
  */
 import type { Conflict } from './block.ts';
 import { valueHash } from './hash.ts';
@@ -13,36 +13,49 @@ import { valueHash } from './hash.ts';
 export interface Op {
   /** The new value. `null` removes the key. */
   v: string | null;
-  /** Hash of the value this operation replaced ('' when the key did not exist). */
+  /** Hash of the value this operation was based on ('' when the key did not exist). */
   h: string;
 }
 
 export interface ReconcileResult {
   /** Operations that still need to be written. */
   ops: Map<string, Op>;
-  /** Values from the file that lost to a local change. */
+  /** Values from the file that lose to a local change. */
   conflicts: Conflict[];
 }
 
-export function reconcile(file: ReadonlyMap<string, string>, ops: ReadonlyMap<string, Op>, now: string): ReconcileResult {
+/**
+ * Compare pending operations with what a file holds now.
+ *
+ * - The file already has the operation's value: the operation is dropped.
+ * - The file still has the value the operation was based on: nothing else changed it.
+ * - The file's value was written by this same browser (`ours` holds its hash): the
+ *   operation is a later change in the same stream of edits, not a competing one.
+ * - Otherwise both sides changed the key: the operation is kept (applying it means
+ *   our value wins) and the file's value is reported as a conflict.
+ *
+ * Operations are returned unchanged, so the same conflict is reported on
+ * every pass until the operation is saved or its base is updated by a decision.
+ */
+export function reconcile(
+  file: ReadonlyMap<string, string>,
+  ops: ReadonlyMap<string, Op>,
+  now: string,
+  ours?: ReadonlyMap<string, string>,
+): ReconcileResult {
   const next = new Map<string, Op>();
   const conflicts: Conflict[] = [];
   for (const [key, op] of ops) {
     const current = file.get(key) ?? null;
     if (current === op.v) continue; // Already in the file.
-    const currentHash = valueHash(current);
-    if (currentHash === op.h) {
-      next.set(key, op); // Only this side changed it.
-      continue;
-    }
-    // Both sides changed it. The local value stays; the other one is recorded.
-    conflicts.push({ key, value: current, at: now });
-    next.set(key, { v: op.v, h: currentHash });
+    next.set(key, op);
+    const held = valueHash(current);
+    if (held !== op.h && ours?.get(key) !== held) conflicts.push({ key, value: current, at: now });
   }
   return { ops: next, conflicts };
 }
 
-/** The data the page sees: the file's data with pending operations applied. */
+/** The data with the operations applied. */
 export function applyOps(file: ReadonlyMap<string, string>, ops: ReadonlyMap<string, Op>): Map<string, string> {
   const out = new Map(file);
   for (const [key, op] of ops) {

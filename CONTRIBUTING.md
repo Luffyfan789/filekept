@@ -30,7 +30,7 @@ The browser tests look for Chrome in the usual places. Set `CHROME_PATH` if your
 src/core/       file format, merge rule, credential policy. Pure functions, shared by browser and Node.
 src/runtime/    the script inlined into HTML files
   main.ts       boot, linking, saving, download, events
-  store.ts      in-memory state, draft journal, cross-tab exchange
+  store.ts      in-memory state, drafts, exchange between tabs
   shim.ts       the object that stands in for localStorage
   files.ts      reading and writing through file handles
   ui.ts         the status control
@@ -38,7 +38,7 @@ src/node/       inserting and removing the runtime in an HTML source
 src/index.ts    Node API
 src/cli.ts      command line
 test/unit, test/cli, test/browser
-test/support/   a small DevTools-protocol client and fixtures; no test dependencies
+test/support/   a small DevTools-protocol client, a model of several tabs for the store tests, fixtures; no test dependencies
 ```
 
 There are no runtime dependencies and three development dependencies (TypeScript, esbuild, Node types). Please keep it that way unless there is a strong reason.
@@ -47,6 +47,7 @@ There are no runtime dependencies and three development dependencies (TypeScript
 
 - A test that fails without it. For anything that touches the storage object, add a case to `test/browser/storage.test.ts`: those cases run against the browser's own `sessionStorage` and against filekept, and must give the same result.
 - For anything that touches saving: a test in `test/browser/saving.test.ts` that reads the resulting file back.
+- For anything that touches the store or what tabs tell each other: a scenario in `test/unit/store.test.ts`, which models several tabs, a disk and delayed events. Its random run must stay green; widen it while you work with `FILEKEPT_RANDOM_RUNS=200000 FILEKEPT_RANDOM_SEED=<any number>`.
 - `npm test` and `npm run typecheck` pass.
 - If user-visible behaviour changes, a line in `CHANGELOG.md` and an update to the relevant page in `docs/`.
 

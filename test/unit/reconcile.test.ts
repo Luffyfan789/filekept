@@ -33,8 +33,20 @@ test('when both sides changed a key, ours is kept and theirs is recorded', () =>
   const result = reconcile(disk, new Map([['a', op('mine', 'base')]]), NOW);
   assert.deepEqual(result.conflicts, [{ key: 'a', value: 'theirs', at: NOW }]);
   assert.deepEqual(Object.fromEntries(applyOps(disk, result.ops)), { a: 'mine' });
-  // The change is now based on what the file holds, so the next pass is quiet.
-  assert.deepEqual(reconcile(disk, result.ops, NOW).conflicts, []);
+  // Operations are not rewritten: the conflict is reported until the change is saved or settled.
+  assert.deepEqual(reconcile(disk, result.ops, NOW).conflicts, [{ key: 'a', value: 'theirs', at: NOW }]);
+});
+
+test('a value this browser wrote into the file itself is not a competing change', () => {
+  const disk = file({ text: 'ab' });
+  // "abc" was typed while "ab" was being saved: it is based on "a", and the file now holds "ab".
+  const ops = new Map([['text', op('abc', 'a')]]);
+  assert.equal(reconcile(disk, ops, NOW).conflicts.length, 1, 'without knowing who wrote "ab"');
+  const result = reconcile(disk, ops, NOW, new Map([['text', valueHash('ab')]]));
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(Object.fromEntries(applyOps(disk, result.ops)), { text: 'abc' });
+  // Once something else replaced what this browser wrote, it is a conflict again.
+  assert.equal(reconcile(file({ text: 'other' }), ops, NOW, new Map([['text', valueHash('ab')]])).conflicts.length, 1);
 });
 
 test('deletions follow the same rules', () => {
@@ -73,7 +85,7 @@ test('reconciling never loses a pending value (random check)', () => {
     for (const [key, pending] of ops) assert.equal(view.get(key) ?? null, pending.v, 'our value wins for ' + key);
     for (const key of keys) if (!ops.has(key)) assert.equal(view.get(key), disk.get(key), 'untouched key ' + key);
     for (const conflict of result.conflicts) assert.equal(conflict.value, disk.get(conflict.key) ?? null);
-    assert.deepEqual(reconcile(disk, result.ops, NOW).conflicts, [], 'second pass is quiet');
+    assert.deepEqual(reconcile(disk, result.ops, NOW), result, 'a second pass changes nothing');
   }
 });
 

@@ -3,9 +3,8 @@
  * `window.localStorage` with an object whose data lives in this file's data
  * block, and writes that block back to the file when the browser allows it.
  */
-import { BLOCK_ID, BlockError, emptyBlock, newId, parseBlock, readSource, record, writeSource, type Block, type Conflict } from '../core/block.ts';
+import { BLOCK_ID, BlockError, emptyBlock, newId, parseBlock, readSource, writeSource, type Block, type Conflict } from '../core/block.ts';
 import { parsePatterns } from '../core/policy.ts';
-import { applyOps, mergeConflicts, reconcile } from '../core/reconcile.ts';
 import { VERSION } from '../version.ts';
 import { NotUtf8Error, decode, forgetHandle, readFile, recallHandle, rememberHandle, writeFile } from './files.ts';
 import { createStorage, nativeArea } from './shim.ts';
@@ -58,7 +57,13 @@ class Controller {
   private render: () => void = () => undefined;
   readonly store: Store;
   private readonly path = location.pathname;
-  private readonly canPick = typeof window.showOpenFilePicker === 'function';
+  /**
+   * Saving in place is offered for files opened from disk, and for pages served from this
+   * machine (a local preview server serves the very file that would be written). A page served
+   * from a website is a different copy from any file on disk: on the next visit it would start
+   * from the site's copy again, not from the file.
+   */
+  private readonly canLink = typeof window.showOpenFilePicker === 'function' && (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname));
   private readonly fatal: string | null;
   private readonly native: Storage | null;
   /** The object the page sees as `localStorage`. */
@@ -79,13 +84,16 @@ class Controller {
       native: native === null ? null : nativeArea(native),
       path: this.path,
       policy: { local: parsePatterns(attribute('data-local')), portable: parsePatterns(attribute('data-portable')) },
-      adopt: attribute('data-adopt') !== null && attribute('data-adopt') !== 'off',
+      // With a damaged block the page runs on an empty store. Drafts kept for the real data, and
+      // whatever else the browser holds, must not be touched.
+      adopt: fatal === null && attribute('data-adopt') !== null && attribute('data-adopt') !== 'off',
+      journal: fatal === null,
       onWrite: () => this.changed(),
     });
     if (fatal !== null) {
       this.state = 'error';
       this.error = fatal;
-    } else if (!this.canPick) {
+    } else if (!this.canLink) {
       this.state = 'browser-only';
     }
     this.listen();
@@ -97,7 +105,7 @@ class Controller {
       if (document.body) mount();
       else document.addEventListener('DOMContentLoaded', mount, { once: true });
     }
-    void this.resume();
+    void this.resume().then(() => this.tidy());
   }
 
   // Public surface
@@ -122,8 +130,8 @@ class Controller {
       unlink: () => this.unlink(),
       save: () => this.save(),
       download: () => this.download(),
-      resolve: (key: string, choice: 'mine' | 'theirs') => this.store.resolve(key, choice),
-    },
+      resolve: (key: string, choice: 'mine' | 'theirs') => this.resolve(key, choice),
+    } as Partial<Api>,
     Object.fromEntries(
       (['version', 'state', 'dirty', 'saving', 'fileName', 'rev', 'error', 'conflicts', 'localKeys'] as const).map((name) => [
         name,
@@ -138,29 +146,44 @@ class Controller {
     if (this.state !== 'unlinked') return;
     const handle = await recallHandle(this.path);
     if (handle === null || this.state !== 'unlinked') return;
+    let granted: boolean;
     try {
-      const permission = handle.queryPermission ? await handle.queryPermission({ mode: 'readwrite' }) : 'granted';
-      this.handle = handle;
-      if (permission === 'granted') {
-        await this.verify(handle);
-        this.setLinked();
-        await this.save();
-      } else {
-        this.state = 'needs-permission';
-        this.emit();
-      }
+      granted = (handle.queryPermission ? await handle.queryPermission({ mode: 'readwrite' }) : 'granted') === 'granted';
+      if (granted) await this.verify(handle);
     } catch {
-      // The remembered file is gone or is another document now.
-      this.handle = null;
-      this.state = 'unlinked';
+      // The remembered file is gone or holds another document now.
       await forgetHandle(this.path);
+      return;
+    }
+    if (this.state !== 'unlinked') return;
+    this.handle = handle;
+    if (granted) {
+      this.setLinked();
+      // A failure here is reported like any failed save; the link itself stands.
+      await this.save().catch(() => undefined);
+    } else {
+      this.state = 'needs-permission';
       this.emit();
     }
+  }
+
+  /** A tab that does not save still clears out what the file already holds, when no save is running. */
+  private tidy(): void {
+    if (this.state === 'linked') return; // Saving does it.
+    const work = (): void => {
+      this.announce(this.store.tidy());
+      this.emit();
+    };
+    if (navigator.locks) void navigator.locks.request(this.store.prefix + 'save', work);
+    else work();
   }
 
   private async link(given?: FileSystemFileHandle): Promise<void> {
     if (this.fatal !== null) throw new Error(this.fatal);
     try {
+      if (!this.canLink && typeof window.showOpenFilePicker === 'function') {
+        throw new Error('Saving into a file works for pages opened from your disk. Download a copy of this page and open that copy.');
+      }
       let handle = given ?? (this.state === 'needs-permission' ? this.handle : null);
       if (handle === null) {
         if (window.showOpenFilePicker === undefined) {
@@ -203,8 +226,9 @@ class Controller {
       }
       throw error;
     }
-    if (block.id !== undefined && this.store.id !== undefined && block.id !== this.store.id) {
-      throw new Error(`"${handle.name}" holds a different document than the one open here.`);
+    if (block.id !== undefined && block.id !== this.store.id) {
+      // Also when this page has no identifier yet: it was not opened from a file that has been saved.
+      throw new Error(`"${handle.name}" holds a different document than the one open here. If it is the right file, reload this page first.`);
     }
   }
 
@@ -219,7 +243,7 @@ class Controller {
     clearTimeout(this.timer);
     this.handle = null;
     this.store.durable = false;
-    this.state = this.canPick ? 'unlinked' : 'browser-only';
+    this.state = this.canLink ? 'unlinked' : 'browser-only';
     await forgetHandle(this.path);
     this.emit();
   }
@@ -266,13 +290,16 @@ class Controller {
   }
 
   /** Read the file, merge, and write if anything is pending. */
-  private async sync(handle: FileSystemFileHandle): Promise<void> {
+  private async sync(handle: FileSystemFileHandle, attempt = 0): Promise<void> {
     const read = await readFile(handle);
     const { block: disk, location: at } = readSource(read.text);
     if (disk.id !== undefined && this.store.id !== undefined && disk.id !== this.store.id) {
       throw new Error('The linked file now holds a different document. Nothing was written.');
     }
-    this.announce(this.store.absorb(disk, new Date().toISOString()));
+    // Changes other tabs made may still be on their way as events. Take them from storage now, so
+    // that what is written is the latest this browser holds.
+    this.announce(this.store.resync());
+    this.announce(this.store.absorb(disk));
     if (!this.store.dirty) {
       this.lastModified = read.lastModified;
       this.lastSize = read.size;
@@ -280,16 +307,28 @@ class Controller {
       return;
     }
     const { block, written } = this.store.compose(disk, disk.id ?? this.store.id ?? newId());
-    const out = writeSource(read.text, at, block, { ascii: document.characterSet !== 'UTF-8' });
-    this.saving = true;
-    this.emit();
-    await writeFile(handle, out);
-    const check = await readFile(handle);
-    if (check.text !== out) throw new Error('The file did not read back as written. Your changes are still kept in this browser.');
-    this.store.commit(block, written);
-    this.lastModified = check.lastModified;
-    this.lastSize = check.size;
-    this.error = null;
+    try {
+      const out = writeSource(read.text, at, block, { ascii: document.characterSet !== 'UTF-8' });
+      // Another program may have written the file since it was read. Look again before replacing it.
+      const latest = await handle.getFile();
+      if (latest.lastModified !== read.lastModified || latest.size !== read.size) {
+        this.store.abort();
+        if (attempt >= 3) throw new Error('The file keeps changing while it is being saved. Your changes are still kept in this browser.');
+        return await this.sync(handle, attempt + 1);
+      }
+      this.saving = true;
+      this.emit();
+      await writeFile(handle, out);
+      const check = await readFile(handle);
+      if (check.text !== out) throw new Error('The file did not read back as written. Your changes are still kept in this browser.');
+      this.store.commit(block, written);
+      this.lastModified = check.lastModified;
+      this.lastSize = check.size;
+      this.error = null;
+    } catch (error) {
+      this.store.abort();
+      throw error;
+    }
   }
 
   private failed(error: unknown): void {
@@ -314,7 +353,8 @@ class Controller {
     if (this.state !== 'linked' || this.handle === null || this.running !== null) return;
     try {
       const file = await this.handle.getFile();
-      if (file.lastModified === this.lastModified && file.size === this.lastSize && !this.store.stale) return;
+      // Nothing new on disk and nothing waiting here: no need to read the file.
+      if (file.lastModified === this.lastModified && file.size === this.lastSize && !this.store.stale && !this.store.dirty) return;
       await this.save();
     } catch {
       // Reported by save().
@@ -336,14 +376,8 @@ class Controller {
       if (disk.id !== undefined && this.store.id !== undefined && disk.id !== this.store.id) {
         throw new Error('That file holds a different document than the one open here.');
       }
-      // Merge into a copy: the page's own state keeps describing the file it was opened from.
-      const current = new Map(Object.entries(disk.data));
-      const merged = reconcile(current, this.store.ops, new Date().toISOString());
-      const data = record();
-      for (const [key, value] of applyOps(current, merged.ops)) data[key] = value;
-      const block: Block = { v: 1, id: disk.id ?? this.store.id ?? newId(), rev: disk.rev + 1, data };
-      const conflicts = mergeConflicts(mergeConflicts(disk.conflicts, this.store.conflicts), merged.conflicts);
-      if (conflicts.length > 0) block.conflicts = conflicts;
+      // Built on a copy: the page's own state keeps describing the file it was opened from.
+      const block = this.store.preview(disk, disk.id ?? this.store.id ?? newId());
       const out = writeSource(text, at, block, { ascii: document.characterSet !== 'UTF-8' });
       const url = URL.createObjectURL(new Blob([out], { type: 'text/html' }));
       const link = document.createElement('a');
@@ -371,18 +405,35 @@ class Controller {
         if (native === null || event.storageArea !== native) return;
         // The app must only see events about its own keys, which are dispatched below.
         event.stopImmediatePropagation();
-        this.announce(this.store.onNativeChange(event.key));
+        this.announce(this.store.onNativeChange(event.key, event.newValue));
         this.emit();
         if (this.store.stale) void this.refresh();
         else if (this.state === 'linked' && this.store.dirty) this.schedule(); // Another tab made a change: this one can save it.
       },
       true,
     );
-    window.addEventListener('focus', () => void this.refresh());
+    // Storage events can be missed while a tab is in the background or restored from the
+    // back/forward cache. Catch up whenever the tab is looked at again.
+    const attend = (): void => {
+      this.announce(this.store.resync());
+      this.emit();
+      if (this.state === 'linked' && this.store.dirty) this.schedule();
+      void this.refresh();
+    };
+    window.addEventListener('focus', attend);
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) attend();
+    });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.refresh();
+      if (document.visibilityState === 'visible') attend();
       else if (this.state === 'linked' && this.store.dirty) void this.save().catch(() => undefined);
     });
+  }
+
+  private resolve(key: string, choice: 'mine' | 'theirs'): void {
+    // Taking the other value changes what the page reads without the page having written it.
+    this.announce(this.store.resolve(key, choice));
+    this.emit();
   }
 
   private announce(changes: readonly Change[]): void {

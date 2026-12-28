@@ -25,7 +25,9 @@ const KEY_QUALIFIERS = new Set(['api', 'private', 'secret', 'access', 'signing',
 // Well-known credential formats. Matched anywhere in the value, because
 // settings are often stored as one JSON string.
 const SECRET_VALUES: readonly RegExp[] = [
-  /\bsk-[A-Za-z0-9_-]{20,}/, // OpenAI, Anthropic and similar API keys
+  // OpenAI, Anthropic and similar API keys: somewhere after the prefix, an unbroken run of 20
+  // characters or more. Hyphenated words that start with "sk-" (CSS classes, URL slugs) have none.
+  /\bsk-(?:[A-Za-z0-9_]+-)*[A-Za-z0-9_]{20,}/,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}/, // GitHub tokens
   /\bgithub_pat_[A-Za-z0-9_]{30,}/,
   /\bglpat-[A-Za-z0-9_-]{20,}/, // GitLab

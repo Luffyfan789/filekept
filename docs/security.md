@@ -17,7 +17,7 @@ or the word `key` or `keys` directly after `api`, `private`, `secret`, `access`,
 
 A key is also device-only if **its value** contains something in a well-known credential format, anywhere in the string (settings are often one JSON blob):
 
-- `sk-` followed by 20 or more key characters (OpenAI, Anthropic and similar)
+- `sk-` followed, possibly after hyphenated parts, by an unbroken run of 20 or more letters, digits or underscores (OpenAI, Anthropic and similar). Hyphenated words that merely start with `sk-`, such as a CSS class or a URL slug, are not taken for keys
 - GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`)
 - GitLab personal access tokens (`glpat-`)
 - Slack tokens (`xoxb-`, `xoxp-`, ...)

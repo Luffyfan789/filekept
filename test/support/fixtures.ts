@@ -62,6 +62,10 @@ window.fkOpfs = async (name, text) => {
 window.fkRead = async (name) => (await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile()).text();
 window.fkBytes = async (name) => Array.from(new Uint8Array(await (await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile()).arrayBuffer()));
 window.fkWriteBytes = async (name, bytes) => { const h = await window.fkOpfs(name); const w = await h.createWritable(); await w.write(new Uint8Array(bytes)); await w.close(); return h; };
+// A switch for the tests: while it is on, the disk refuses every write.
+if (window.FileSystemFileHandle) { const create = FileSystemFileHandle.prototype.createWritable; FileSystemFileHandle.prototype.createWritable = function (...args) { return sessionStorage.getItem('fkRefuseWrites') ? Promise.reject(new DOMException('The disk is full.', 'QuotaExceededError')) : create.apply(this, args); }; }
+// Write the given text into the file between the moment the next save reads it and the moment it checks it again.
+window.fkBeforeRecheck = (name, text) => { const original = FileSystemFileHandle.prototype.getFile; let calls = 0; FileSystemFileHandle.prototype.getFile = async function (...args) { if (++calls === 2) { FileSystemFileHandle.prototype.getFile = original; await window.fkOpfs(name, text); } return original.apply(this, args); }; };
 window.fkSettled = async () => { for (let i = 0; i < 200; i++) { if (!filekept.dirty && !filekept.saving) return true; await new Promise(r => setTimeout(r, 25)); } return false; };
 // Registered once the page has loaded, as a page's own listeners are: after filekept's.
 window.fkEvents = []; window.fkAreas = []; document.addEventListener('DOMContentLoaded', () => window.addEventListener('storage', (e) => (window.fkEvents.push({ key: e.key, oldValue: e.oldValue, newValue: e.newValue }), window.fkAreas.push(e.storageArea === localStorage))));

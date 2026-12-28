@@ -104,7 +104,11 @@ export function mountUi(api: Api, position: string): () => void {
       say('Changes are kept in this browser for now. Choose this file once and they are saved inside it from then on.');
       actions.push(button(`Choose ${file}`, () => api.link(), true), button('Download a copy', () => api.download()));
     } else if (state === 'browser-only') {
-      say('This browser cannot write into files. Changes are kept in this browser; download an updated copy to carry them in the file.');
+      say(
+        typeof window.showOpenFilePicker === 'function'
+          ? 'This page comes from a website, so it cannot save into a file on your disk. Changes are kept in this browser; download a copy and open that copy to keep them in a file.'
+          : 'This browser cannot write into files. Changes are kept in this browser; download an updated copy to carry them in the file.',
+      );
       actions.push(button('Download updated file', () => api.download(), true));
     }
     if (error !== null) lines.push(h('p', { class: 'error', role: 'alert' }, error));

@@ -53,7 +53,7 @@ It is off by default because in Chrome every page opened from disk shares one `l
 | `download()` | Promise | Download a copy of the file with the current data inside |
 | `resolve(key, 'mine' or 'theirs')` | | Settle a conflict |
 
-States: `unlinked` (the browser can write files, no file chosen yet), `linked`, `needs-permission` (a file was chosen on an earlier visit and the browser wants confirmation), `browser-only` (this browser cannot write files), `error` (the data block is damaged; nothing will be written).
+States: `unlinked` (the browser can write files, no file chosen yet), `linked`, `needs-permission` (a file was chosen on an earlier visit and the browser wants confirmation), `browser-only` (this browser cannot write files, or the page is served from a website), `error` (the data block is damaged; nothing will be written).
 
 A `filekept` event is dispatched on `window` whenever any of this changes. Its `detail` is a snapshot of the fields above.
 

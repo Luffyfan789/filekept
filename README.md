@@ -36,7 +36,7 @@ From then on every change is written into the file. Close the tab, move the file
 To convert your own app:
 
 ```sh
-npx filekept add my-tool.html     # inline the runtime, about 11 kB gzipped
+npx filekept add my-tool.html     # inline the runtime, about 13 kB gzipped
 npx filekept info my-tool.html    # see what the file holds
 ```
 
@@ -87,9 +87,10 @@ app.html
 ```
 
 1. The runtime is the first script in the file. It parses the data block and replaces `window.localStorage` before your code runs.
-2. Reads come from memory. Writes go to memory and to a draft journal in the browser's real storage, under a key derived from the file's path.
+2. Reads come from memory. Writes go to memory and, as drafts, to the browser's real storage: one entry per key, under a prefix derived from the file's path.
 3. Once you have chosen the file (File System Access API), each change triggers a save: read the file from disk, merge per key, replace the contents of the data block, write, read back and compare.
-4. Before that, or in browsers without that API, the journal is the store and a download rebuilds the file from its real source, never from the live DOM.
+4. Before that, or in browsers without that API, the drafts are the store and a download rebuilds the file from its real source, never from the live DOM.
+5. Several tabs of the same file share the drafts, and whichever tab is linked saves for all of them.
 
 More detail: [how it works](docs/how-it-works.md), [file format](docs/file-format.md).
 
@@ -108,6 +109,8 @@ Tested with Chrome 159 (full suite) and Firefox (smoke test). Writing in place r
 
 - It covers `localStorage`. Apps that keep their state in IndexedDB, cookies or `sessionStorage` are not helped.
 - Saving in place needs a Chromium desktop browser and one click per file. The browser may ask again on a later visit.
+- Saving in place is for files opened from your disk (or served from `localhost`). A page served from a website keeps changes in the visitor's browser and offers a download.
+- With several tabs open on one file, a tab that is not linked cannot see changes another program makes to the file until it is reloaded. The other limits of the exchange between tabs are listed in [how it works](docs/how-it-works.md#limits-of-the-exchange-between-tabs).
 - Each save rewrites the whole file, because that is the only write the browser offers. This has not been measured on very large files.
 - Two people who each edit their own copy end up with two files. There is no tool yet to merge separate copies.
 - The native file picker cannot be driven by test automation. That step is tested with a stand-in file handle and by hand; see [CONTRIBUTING.md](CONTRIBUTING.md#manual-check).

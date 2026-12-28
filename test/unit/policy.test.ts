@@ -18,6 +18,9 @@ test('values in well-known credential formats are kept on the device', () => {
   const samples = [
     'sk-' + 'a1B2'.repeat(12),
     'sk-ant-' + 'a1B2'.repeat(12),
+    'sk-proj-' + 'a1B2'.repeat(6) + '-' + 'c3D4'.repeat(8),
+    'sk-or-v1-' + '0123456789abcdef'.repeat(4),
+    'sk-' + 'a'.repeat(40),
     'ghp_' + 'a1B2c3D4'.repeat(5),
     'github_pat_' + '11ABCDEFG0'.repeat(4),
     'glpat-' + 'a1B2c3D4e5F6g7H8i9J0',
@@ -33,7 +36,7 @@ test('values in well-known credential formats are kept on the device', () => {
 });
 
 test('ordinary values are not mistaken for credentials', () => {
-  for (const value of ['', 'hello', '[{"title":"buy milk","done":false}]', 'sk-short', 'ask-me-anything-about-this-long-sentence-here', 'https://example.com/a.b.c', '2026-01-01T00:00:00.000Z', 'eyJ', 'x'.repeat(5000)]) {
+  for (const value of ['', 'hello', '[{"title":"buy milk","done":false}]', 'sk-short', 'ask-me-anything-about-this-long-sentence-here', '<div class="sk-spinner-wave-container-large">', 'see sk-learn-classification-tutorial-part-2-notes', 'https://example.sk/sk-clanok-o-niecom-dlhom-2026-12-28', 'https://example.com/a.b.c', '2026-01-01T00:00:00.000Z', 'eyJ', 'x'.repeat(5000)]) {
     assert.equal(valueLooksSecret(value), false, value.slice(0, 24));
   }
 });

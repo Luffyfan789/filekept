@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { readSource } from '../../src/core/block.ts';
+import { readSource, writeSource } from '../../src/core/block.ts';
 import { writeData } from '../../src/index.ts';
 import { Browser, findChrome, type Page } from '../support/chrome.ts';
 import { BLANK_PAGE, PAGE_HELPERS, serve, tempDir, writePage } from '../support/fixtures.ts';
@@ -138,6 +138,17 @@ test('a change made to the file by another program is merged in and announced', 
   assert.deepEqual({ ...readSource(await fileText(page, name)).block.data }, { mine: 'a', theirs: 'b', third: 'c' });
 });
 
+test('a change another program makes while a save is under way is not overwritten', { skip }, async () => {
+  const { page, name } = await setup();
+  await page.evaluate(`localStorage.mine = 'a'; true`);
+  await page.evaluate(link(name));
+  const edited = writeData(await fileText(page, name), { theirs: 'b' });
+  // The other program writes after the save has read the file and before it replaces it.
+  assert.equal(await page.evaluate(`fkBeforeRecheck(${JSON.stringify(name)}, ${JSON.stringify(edited)}); localStorage.second = 'c'; fkSettled()`), true);
+  assert.deepEqual({ ...readSource(await fileText(page, name)).block.data }, { mine: 'a', second: 'c', theirs: 'b' });
+  assert.deepEqual(await page.evaluate('[localStorage.theirs, filekept.error]'), ['b', null]);
+});
+
 test('when both sides change the same key, the page wins and the other value is kept as a conflict', { skip }, async () => {
   const { page, name } = await setup();
   await page.evaluate(`localStorage.k = 'base'; localStorage.other = 'x'; true`);
@@ -170,6 +181,71 @@ test('a file with another name, another document or no data block is refused', {
   assert.match(await attempt(`fkOpfs(${JSON.stringify(name)})`), /no filekept data block/);
   assert.equal(await fileText(page, name), '<!doctype html><title>plain</title>');
   assert.equal(await page.evaluate('filekept.state'), 'unlinked');
+});
+
+test('a page that was never saved does not take over a file that already belongs to a document', { skip }, async () => {
+  const { page, name, source } = await setup();
+  const owned = writeSource(source, readSource(source).location, { v: 1, id: 'anotherdocument', rev: 3, data: { theirs: 'kept' } });
+  await page.evaluate(`localStorage.mine = 'draft'; fkOpfs(${JSON.stringify(name)}, ${JSON.stringify(owned)}).then(() => true)`);
+  assert.match(await page.evaluate<string>(`fkOpfs(${JSON.stringify(name)}).then((h) => filekept.link(h)).then(() => 'linked', (e) => e.message)`), /different document/);
+  assert.equal(await fileText(page, name), owned);
+  assert.deepEqual(await page.evaluate('[filekept.state, localStorage.mine]'), ['unlinked', 'draft']);
+});
+
+test('a save the disk refuses is reported, keeps the link, and is tried again when the tab is looked at', { skip }, async () => {
+  const { page, name } = await setup();
+  await page.evaluate(link(name));
+  await page.evaluate(`sessionStorage.setItem('fkRefuseWrites', '1'); localStorage.kept = 'yes'; true`);
+  await page.waitFor('filekept.error !== null');
+  assert.deepEqual(await page.evaluate('[filekept.state, filekept.dirty, filekept.saving]'), ['linked', true, false]);
+  // The same on the next visit: the page finds its file, and the failed save does not undo the link.
+  await page.reload();
+  await page.waitFor(`filekept.state === 'linked' && filekept.error !== null`);
+  assert.deepEqual(await page.evaluate('[localStorage.kept, filekept.dirty]'), ['yes', true]);
+  assert.equal(readSource(await fileText(page, name)).block.data.kept, undefined);
+  assert.equal(await page.evaluate(`sessionStorage.removeItem('fkRefuseWrites'); window.dispatchEvent(new Event('focus')); fkSettled()`), true);
+  assert.equal(readSource(await fileText(page, name)).block.data.kept, 'yes');
+  assert.equal(await page.evaluate('filekept.error'), null);
+});
+
+test('a page served from a website is not offered saving into a file', { skip }, async () => {
+  // A browser of its own, told to treat a made-up host name as this machine and as a secure site.
+  const origin = `http://hosted.test:${new URL(server.origin).port}`;
+  const hosted = await Browser.launch(['--host-resolver-rules=MAP hosted.test 127.0.0.1', `--unsafely-treat-insecure-origin-as-secure=${origin}`]);
+  try {
+    const name = `page-${++counter}.html`;
+    const source = readFileSync(writePage(temp.dir, name), 'utf8');
+    const page = await hosted.open('about:blank');
+    await page.preload(PAGE_HELPERS);
+    await page.goto(`${origin}/${name}`);
+    assert.equal(await page.evaluate('typeof showOpenFilePicker'), 'function', 'this browser could write files for the page');
+    assert.equal(await page.evaluate('filekept.state'), 'browser-only');
+    const panel = `(() => { const root = document.querySelector('filekept-status').shadowRoot; root.querySelector('.pill').click(); return root.querySelector('.panel').textContent; })()`;
+    assert.match(await page.evaluate<string>(panel), /comes from a website.*Download updated file/);
+    await page.evaluate(`localStorage.a = '1'; fkOpfs(${JSON.stringify(name)}, ${JSON.stringify(source)}).then(() => true)`);
+    assert.match(await page.evaluate<string>(`fkOpfs(${JSON.stringify(name)}).then((h) => filekept.link(h)).then(() => 'linked', (e) => e.message)`), /opened from your disk/);
+    assert.equal(await fileText(page, name), source);
+    assert.deepEqual(await page.evaluate('[filekept.state, localStorage.a]'), ['browser-only', '1']);
+    await page.reload();
+    assert.equal(await page.evaluate('localStorage.a'), '1', 'drafts still survive a reload');
+  } finally {
+    await hosted.close();
+  }
+});
+
+test('a damaged data block leaves the drafts kept for the file alone', { skip }, async () => {
+  const name = `page-${++counter}.html`;
+  const path = writePage(temp.dir, name);
+  const good = readFileSync(path, 'utf8');
+  const page = await openPage(name);
+  await page.evaluate(`localStorage.draft = 'unsaved work'; true`);
+  writeFileSync(path, good.replace('"data": {}', '"data": {oops}'));
+  await page.reload();
+  assert.equal(await page.evaluate('filekept.state'), 'error');
+  await page.evaluate(`localStorage.typed = 'while broken'; localStorage.removeItem('draft'); localStorage.clear(); true`);
+  writeFileSync(path, good); // Repaired.
+  await page.reload();
+  assert.deepEqual(await page.evaluate(`[filekept.state, localStorage.draft, localStorage.getItem('typed')]`), ['unlinked', 'unsaved work', null]);
 });
 
 test('a damaged data block puts the page in an error state and is never overwritten', { skip }, async () => {

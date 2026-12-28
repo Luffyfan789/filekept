@@ -40,4 +40,8 @@ To build that copy filekept needs the file's original source. On hosted pages an
 
 ## Hosted pages
 
-filekept also works on a page served over HTTP(S). The data block in the served file is the starting state; changes are kept per visitor in their browser, and each visitor can download their own copy or, in Chrome, link a local copy with the same file name. It does not write to your server.
+filekept also works on a page served over HTTP(S). The data block in the served file is the starting state; changes are kept per visitor in their browser, and each visitor can download their own copy. It does not write to your server.
+
+Saving in place is not offered there, in any browser. A visitor's file and the site's copy are two different files: on the next visit the page would start from the site's copy again, and the file on disk would be left behind. To keep a file of your own, download a copy and open that copy from your disk.
+
+Pages served from this machine (`localhost`, `127.0.0.1`, `[::1]`) are treated like local files, because a preview server serves the very file that gets written.
