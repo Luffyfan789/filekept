@@ -30,7 +30,7 @@ What to expect in Chrome and Edge:
 
 Some Chromium-based browsers ship with this API turned off (Brave is reported to, behind a flag). filekept then behaves as in Firefox.
 
-**Not covered by automated tests:** the system file dialog and the permission prompt themselves, because the DevTools protocol cannot answer them. The tests use a handle from the origin private file system, which has the same interface. [CONTRIBUTING.md](../CONTRIBUTING.md#manual-check) has the manual procedure.
+**Not covered by automated tests:** the system file dialog and the permission prompt themselves, because the DevTools protocol cannot answer them. The tests use a handle from the origin private file system, which has the same interface. [CONTRIBUTING.md](../CONTRIBUTING.md#manual-check) has the manual procedure. It was last carried out in full on 2026-12-29 in Chrome on macOS, on a real file: every step passed.
 
 ## Download mode
 
