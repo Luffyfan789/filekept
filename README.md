@@ -29,6 +29,8 @@ filekept replaces `window.localStorage` with an object that reads and writes a J
 2. Add a card. The control in the corner says **Save into this file**.
 3. Click it and choose the same file once. The browser asks for permission to edit it.
 
+![Before the file is chosen, the control explains where changes are kept and offers to choose the file.](assets/before.png)
+
 From then on every change is written into the file. Close the tab, move the file to another folder or another computer, open it: the board is as you left it.
 
 To convert your own app:
