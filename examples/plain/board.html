@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+  :root { --paper: #fbfaf7; --ink: #14161a; --line: #d9d5cc; --muted: #6b6a66; --accent: #1f8f6b; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #1b1c1f; --ink: #ecebe6; --line: #3a3b40; --muted: #9c9a94; --accent: #4cc79d; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 24px 80px; background: var(--paper); color: var(--ink); font: 15px/1.45 ui-sans-serif, system-ui, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; max-width: 1040px; margin: 0 auto 24px; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; outline: none; border-bottom: 2px solid transparent; }
+  h1:focus { border-bottom-color: var(--ink); }
+  header p { margin: 0; color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 1040px; margin: 0 auto; }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+  section { border: 1px solid var(--ink); border-radius: 3px; background: var(--paper); box-shadow: 3px 3px 0 var(--ink); min-height: 220px; display: flex; flex-direction: column; }
+  section.over { box-shadow: 3px 3px 0 var(--accent); border-color: var(--accent); }
+  h2 { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--ink); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: 0.08em; display: flex; justify-content: space-between; }
+  h2 span { color: var(--muted); }
+  ul { list-style: none; margin: 0; padding: 10px; display: grid; gap: 8px; flex: 1; align-content: start; }
+  li { padding: 9px 10px; border: 1px solid var(--line); border-radius: 2px; background: var(--paper); cursor: grab; display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: start; }
+  li.dragging { opacity: 0.4; }
+  li div { display: flex; gap: 2px; }
+  button { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 2px; padding: 1px 5px; cursor: pointer; }
+  button:hover, button:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
+  form { padding: 0 10px 10px; }
+  input { width: 100%; font: inherit; color: inherit; background: transparent; border: 0; border-bottom: 1px dashed var(--line); padding: 6px 2px; outline: none; }
+  input:focus { border-bottom: 1px solid var(--ink); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title" contenteditable="true" spellcheck="false">Board</h1>
+  <p id="count"></p>
+</header>
+<main id="board"></main>
+<script>
+  // An ordinary single-file app. Its only storage is window.localStorage.
+  const COLUMNS = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']];
+  const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+  let cards = load('board.cards', []);
+  const title = document.getElementById('title');
+  title.textContent = localStorage.getItem('board.title') || 'Board';
+  title.addEventListener('input', () => { localStorage.setItem('board.title', title.textContent.trim()); document.title = title.textContent.trim() || 'Board'; });
+  title.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); title.blur(); } });
+
+  const save = () => { localStorage.setItem('board.cards', JSON.stringify(cards)); render(); };
+  const move = (id, column) => { const card = cards.find((c) => c.id === id); if (card && card.column !== column) { cards = cards.filter((c) => c !== card); card.column = column; cards.push(card); save(); } };
+  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+
+  function render() {
+    const board = document.getElementById('board');
+    const focused = document.activeElement && document.activeElement.dataset.column;
+    board.replaceChildren(...COLUMNS.map(([column, label], index) => {
+      const mine = cards.filter((card) => card.column === column);
+      const list = el('ul', {}, ...mine.map((card) => {
+        const item = el('li', { draggable: true }, el('span', { textContent: card.text }), el('div', {},
+          index > 0 ? el('button', { textContent: '\u2190', title: 'Move left', onclick: () => move(card.id, COLUMNS[index - 1][0]) }) : '',
+          index < COLUMNS.length - 1 ? el('button', { textContent: '\u2192', title: 'Move right', onclick: () => move(card.id, COLUMNS[index + 1][0]) }) : '',
+          el('button', { textContent: '\u00d7', title: 'Delete', onclick: () => { cards = cards.filter((c) => c !== card); save(); } })));
+        item.addEventListener('dragstart', (event) => { event.dataTransfer.setData('text/plain', card.id); item.classList.add('dragging'); });
+        item.addEventListener('dragend', () => item.classList.remove('dragging'));
+        return item;
+      }));
+      const input = el('input', { placeholder: 'Add a card', 'aria-label': 'Add a card to ' + label });
+      input.dataset.column = column;
+      const form = el('form', { onsubmit: (event) => { event.preventDefault(); const text = input.value.trim(); if (text) { cards.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, column }); save(); } } }, input);
+      const section = el('section', {}, el('h2', {}, label, el('span', { textContent: String(mine.length) })), list, form);
+      section.addEventListener('dragover', (event) => { event.preventDefault(); section.classList.add('over'); });
+      section.addEventListener('dragleave', () => section.classList.remove('over'));
+      section.addEventListener('drop', (event) => { event.preventDefault(); section.classList.remove('over'); move(event.dataTransfer.getData('text/plain'), column); });
+      return section;
+    }));
+    document.getElementById('count').textContent = cards.length + (cards.length === 1 ? ' card' : ' cards');
+    if (focused) board.querySelector('input[data-column="' + focused + '"]').focus();
+  }
+
+  // Another tab changed the data: show it.
+  window.addEventListener('storage', (event) => { if (event.key === 'board.cards') { cards = load('board.cards', []); render(); } if (event.key === 'board.title') title.textContent = event.newValue || 'Board'; });
+  render();
+</script>
+</body>
+</html>

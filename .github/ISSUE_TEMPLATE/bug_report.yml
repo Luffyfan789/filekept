@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: A file that shows it
+      description: The smallest HTML file that reproduces the problem, or the app's storage calls if you cannot share it. Remove private data first.
+      render: html
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Chrome 159 on macOS 15
+    validations:
+      required: true
+  - type: dropdown
+    id: origin
+    attributes:
+      label: How was the file opened
+      options:
+        - From disk (file://)
+        - From a server (http:// or https://)
+    validations:
+      required: true
+  - type: input
+    id: status
+    attributes:
+      label: What the status control said
+      placeholder: Saved in file / Save into this file / Resume saving / In this browser only / Cannot save
+  - type: input
+    id: version
+    attributes:
+      label: filekept version
+      description: The data-filekept attribute in the file, or "filekept --version".

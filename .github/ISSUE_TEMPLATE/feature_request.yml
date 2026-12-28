@@ -1,0 +1,19 @@
+name: Feature request
+description: Something filekept should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The situation
+      description: What you were trying to do with a single-file app, and where it fell short. A concrete case is more useful than a general wish.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you have in mind
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead

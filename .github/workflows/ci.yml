@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Find Chrome
+        run: echo "CHROME_PATH=$(which google-chrome || which chromium-browser || which chromium)" >> "$GITHUB_ENV"
+      - name: Build and test
+        run: npm test
+        env:
+          FILEKEPT_REQUIRE_BROWSER: '1'
+
+  package:
+    name: Installed package on Node 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm pack
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install the tarball in an empty project and use it
+        run: |
+          mkdir "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          npm init -y > /dev/null
+          npm install "$GITHUB_WORKSPACE"/filekept-*.tgz
+          printf '<!doctype html><title>t</title><script>localStorage.setItem("a","1")</script>' > app.html
+          npx filekept add app.html
+          npx filekept set app.html greeting hello
+          test "$(npx filekept get app.html greeting)" = "hello"
+          node --input-type=module -e "import { readData, info } from 'filekept'; import { readFileSync } from 'node:fs'; const html = readFileSync('app.html', 'utf8'); if (readData(html).greeting !== 'hello' || info(html).rev !== 1) process.exit(1);"

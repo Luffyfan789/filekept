@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="filekept">
+  <title>filekept</title>
+  <path d="M14 6h26l12 12v40H14z" fill="#fbfaf7" stroke="#14161a" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M40 6v12h12" fill="none" stroke="#14161a" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="24" y="30" width="18" height="18" fill="#1f8f6b" stroke="#14161a" stroke-width="3"/>
+</svg>

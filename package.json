@@ -1,0 +1,33 @@
+{
+  "name": "filekept",
+  "version": "0.1.0",
+  "description": "localStorage that lives inside your HTML file. A drop-in replacement: no code changes, no server, no account.",
+  "keywords": ["localstorage", "single-file", "html", "local-first", "file-system-access", "offline", "storage", "persistence"],
+  "license": "MIT",
+  "type": "module",
+  "bin": { "filekept": "dist/cli.js" },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./runtime": "./dist/filekept.min.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "skill", "docs", "README.md", "LICENSE", "CHANGELOG.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "node --test \"test/unit/*.test.ts\" \"test/cli/*.test.ts\"",
+    "test:browser": "node --test --test-concurrency=1 \"test/browser/*.test.ts\"",
+    "test": "npm run build && npm run test:unit && npm run test:browser",
+    "check": "npm run typecheck && npm test",
+    "examples": "node scripts/examples.mjs",
+    "prepublishOnly": "npm run check"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^7.1.0"
+  }
+}

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes</title>
+<style>
+  :root { --paper: #fbfaf7; --ink: #14161a; --line: #d9d5cc; --muted: #6b6a66; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #1b1c1f; --ink: #ecebe6; --line: #3a3b40; --muted: #9c9a94; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: grid; grid-template-columns: 240px 1fr; background: var(--paper); color: var(--ink); font: 15px/1.5 ui-sans-serif, system-ui, sans-serif; }
+  nav { border-right: 1px solid var(--ink); display: flex; flex-direction: column; min-height: 0; }
+  nav button.new { margin: 12px; padding: 7px 10px; font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: 0.08em; color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 2px; cursor: pointer; }
+  ol { list-style: none; margin: 0; padding: 0; overflow: auto; }
+  ol button { display: block; width: 100%; text-align: left; padding: 10px 12px; font: inherit; color: inherit; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; }
+  ol button[aria-current="true"] { background: var(--ink); color: var(--paper); }
+  ol small { display: block; color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  ol button[aria-current="true"] small { color: inherit; opacity: 0.7; }
+  main { display: flex; flex-direction: column; min-width: 0; }
+  textarea { flex: 1; width: 100%; padding: 28px 32px; font: 16px/1.6 ui-serif, Georgia, serif; color: inherit; background: transparent; border: 0; outline: none; resize: none; }
+  footer { display: flex; justify-content: space-between; padding: 8px 32px 56px; color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  footer button { font: inherit; color: inherit; background: none; border: 0; text-decoration: underline; cursor: pointer; }
+  @media (max-width: 640px) { body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--ink); max-height: 40vh; } }
+</style>
+</head>
+<body>
+<nav>
+  <button class="new" id="new">New note</button>
+  <ol id="list"></ol>
+</nav>
+<main>
+  <textarea id="text" placeholder="Write here. The first line is the title." aria-label="Note"></textarea>
+  <footer><span id="meta"></span><button id="delete">Delete note</button></footer>
+</main>
+<script>
+  // An ordinary single-file app. Its only storage is window.localStorage.
+  const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+  let notes = read('notes.items', []);
+  let current = localStorage.getItem('notes.current');
+  const text = document.getElementById('text');
+  const list = document.getElementById('list');
+  const persist = () => { localStorage.setItem('notes.items', JSON.stringify(notes)); if (current) localStorage.setItem('notes.current', current); else localStorage.removeItem('notes.current'); };
+  const create = () => { const note = { id: Date.now().toString(36), body: '', edited: Date.now() }; notes.unshift(note); current = note.id; persist(); render(); text.focus(); };
+
+  function render() {
+    if (!notes.some((note) => note.id === current)) current = notes[0] ? notes[0].id : null;
+    const note = notes.find((item) => item.id === current);
+    list.replaceChildren(...notes.map((item) => {
+      const button = document.createElement('button');
+      button.setAttribute('aria-current', String(item.id === current));
+      button.append(item.body.split('\n')[0].trim() || 'Untitled');
+      const when = document.createElement('small');
+      when.textContent = new Date(item.edited).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      button.append(when);
+      button.onclick = () => { current = item.id; persist(); render(); };
+      const row = document.createElement('li');
+      row.append(button);
+      return row;
+    }));
+    text.disabled = !note;
+    if (document.activeElement !== text || !note) text.value = note ? note.body : '';
+    document.getElementById('meta').textContent = note ? note.body.trim().split(/\s+/).filter(Boolean).length + ' words' : 'No notes yet';
+    document.getElementById('delete').hidden = !note;
+  }
+
+  text.addEventListener('input', () => { const note = notes.find((item) => item.id === current); if (!note) return; note.body = text.value; note.edited = Date.now(); persist(); render(); });
+  document.getElementById('new').onclick = create;
+  document.getElementById('delete').onclick = () => { notes = notes.filter((item) => item.id !== current); current = null; persist(); render(); };
+  window.addEventListener('storage', (event) => { if (event.key === 'notes.items') { notes = read('notes.items', []); render(); } });
+  render();
+</script>
+</body>
+</html>
