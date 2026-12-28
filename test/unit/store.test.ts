@@ -578,6 +578,51 @@ test('a draft entry that vanishes without a save is put back by the tab that hol
   assert.equal(tab.get('k'), '1');
 });
 
+test('a second linked tab that missed the note still knows which values this browser saved', () => {
+  const machine = new Machine();
+  const first = machine.open({ linked: true });
+  const second = machine.open({ linked: true });
+  const writer = machine.open();
+  const behind = machine.open();
+  writer.set('c', '1');
+  first.save();
+  writer.set('other', 'x');
+  first.save(); // The note about `c` is replaced by this one.
+  behind.set('c', '2');
+  second.save(); // It has received none of the events.
+  assert.deepEqual(dataOf(machine.disk), { c: '2', other: 'x' });
+  assert.equal(machine.disk.conflicts, undefined);
+});
+
+test('a draft that an outside change already made true is cleared in one pass', () => {
+  const machine = new Machine({ b: '0' });
+  const linked = machine.open({ linked: true });
+  const other = machine.open();
+  linked.set('b', '1');
+  linked.save();
+  linked.remove('b');
+  machine.edit('b', null); // Another program removed it as well.
+  linked.save(); // Nothing to write: the draft is dropped, and the other tabs are told.
+  machine.settle();
+  assert.deepEqual(machine.entries(':o:'), []);
+  assert.equal(other.get('b'), null);
+  assert.equal(other.store.dirty, false);
+});
+
+test('a key set and set back while a save is running leaves no entry behind', () => {
+  const machine = new Machine({ a: '0' });
+  const tab = machine.open({ linked: true });
+  tab.remove('a');
+  const save = tab.begin() as PendingSave;
+  tab.set('a', 'again');
+  tab.remove('a'); // The value being written, but a later change with an entry of its own.
+  tab.finish(save);
+  quiesce(machine);
+  assert.deepEqual(dataOf(machine.disk), {});
+  assert.deepEqual(machine.entries(':o:'), []);
+  assert.equal(tab.store.dirty, false);
+});
+
 test('the same change made in two tabs is saved once and leaves nothing behind', () => {
   const machine = new Machine({ b: '0' });
   const a = machine.open({ linked: true });
