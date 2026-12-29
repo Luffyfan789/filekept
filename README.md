@@ -124,7 +124,7 @@ Files that save themselves are an old idea, and worth knowing: [TiddlyWiki](http
 Bug reports with a small HTML file that reproduces the problem are the most useful thing you can send. For code:
 
 ```sh
-git clone <this repository> && cd filekept
+git clone https://github.com/mattpilleul/filekept.git && cd filekept
 npm install
 npm test          # builds, then unit, CLI and browser tests (needs Chrome; Firefox optional)
 ```
